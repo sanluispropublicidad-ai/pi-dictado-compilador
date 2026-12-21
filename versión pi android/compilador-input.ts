@@ -1,5 +1,5 @@
 /**
- * compilador-input — esquina de transcripción / compilador de turno.
+ * compilador-input — plugin de transcripción / compilador de turno.
  *
  * Compila cada mensaje del operador (ES -> ES/ZH + comentario senior INT)
  * ANTES de que el modelo lo vea, usando el hook `input` de Pi.
