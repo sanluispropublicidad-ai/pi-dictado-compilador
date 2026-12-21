@@ -4,8 +4,9 @@
  * Compila cada mensaje del operador (ES -> ES/ZH + comentario senior INT)
  * ANTES de que el modelo lo vea, usando el hook `input` de Pi.
  *
- * Modelo principal: DeepSeek 1214 (vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214),
- * fijado explícitamente (PINNED). Credencial: auth.json del gateway (nunca literal aquí).
+ * Modelo principal: Ling 3.0 Flash (vercel/inclusionai/ling-3.0-flash),
+ * fijado explícitamente (PINNED) por orden de Osiel (2026-12-21). Credencial:
+ * auth.json del gateway (nunca literal aquí).
  * Respaldo: modelo activo de la sesión, luego NVIDIA NIM
  * (nvidia/nemotron-3-nano-omni-30b-a3b-reasoning, super-vl-120b, laguna-xs-2.1)
  * con la llave de la casa leída de OOAZ/AGENTS.md §23 en tiempo de ejecución;
@@ -13,12 +14,15 @@
  *
  * Superficie: /compilador [on|off|status|test]
  * Estado: ~/.pi/agent/compilador-input.json
+ * System prompt v6 (2026-12-21): v5 comprimido + few-shot, sin razonamiento
+ * (reasoning_effort=none) para bajar tokens y latencia sin perder anclaje.
+ * Cache LRU en memoria para dictados repetidos; llaves NIM solo se leen si
+ * hace falta el respaldo.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-
 const ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
 const MODELS = [
   "poolside/laguna-xs-2.1",
@@ -42,8 +46,27 @@ const DICT_PATH = join(
 );
 const MAX_CHARS = 1200;
 const TIMEOUT_MS = 35000;
+const CACHE_MAX = 64;
+const compileCache = new Map<string, string>();
 
 type CompileState = { enabled: boolean; mode: "active" | "nim" };
+
+function cacheGet(key: string): string | undefined {
+  const hit = compileCache.get(key);
+  if (hit === undefined) return undefined;
+  compileCache.delete(key);
+  compileCache.set(key, hit);
+  return hit;
+}
+
+function cacheSet(key: string, value: string): void {
+  compileCache.delete(key);
+  compileCache.set(key, value);
+  if (compileCache.size > CACHE_MAX) {
+    const oldest = compileCache.keys().next().value;
+    if (oldest !== undefined) compileCache.delete(oldest);
+  }
+}
 
 function loadState(): CompileState {
   try {
@@ -107,98 +130,87 @@ function debeCompilar(text: string, source: string, images: unknown): boolean {
   return true;
 }
 
-// System prompt v5 (2026-12-20): v4 + ANCLA en INT (anti-alucinación): lo que no sale del dictado o de una glosa, se borra.
+// System prompt v6 (2026-12-21): v5 comprimido + few-shot; ANCLA en INT y glosas embebidas.
 function systemPrompt(): string {
-  return `SISTEMA: compilador de turno de Pi. Corres antes del modelo principal, sobre el dictado de Osiel (es-MX informal, fonético, fragmentado, varias órdenes en un mensaje). Recibes solo el MENSAJE: no lees archivos ni consultas nada; sabes cómo habla él por las reglas y glosas de este prompt. No ejecutas la orden: solo la compilas.
-
-OBJETO: reconstruir la intención real del dictado y entregarla compilada en ES, ZH e INT, en texto plano.
-
-CONSTANTES:
-  SALIDA := exactamente tres líneas, en este orden: ES:, ZH:, INT:. Nada antes, nada después; sin HTML, sin markdown, sin comillas envolventes.
-  ES := dictado en español mexicano reconstruido por fonética y contexto; conserva voz, registro, groserías y sus propias palabras y grafías (cros, Feis, toquen, promt, exel, bea, nopor, yuki…); la normalización es para entender, no para reescribirle.
-  ZH := traducción directa al chino simplificado, hecha desde ES reconstruido.
-  INT := una sola línea AI→AI: quiere(acción,objeto,criterio) ∧ flow=<F> ∧ conf=<ALTA|MEDIA> ∧ len=<corto|medio|largo> [∧ CAMPO_OP] → sig=<siguiente>; seca, sin adjetivos ni coletillas.
-  FLOW := vena del mensaje en LatAm: chill | serio | urgente | sarcástico | positivo | técnico | comercial | creativo | reflexivo.
-  LEN := tamaño ESPERADO de la respuesta: corto | medio | largo; manda el alcance pedido, no lo largo del mensaje.
-  CAMPO_OP := ops=<n> | sup=<...> | falta=<...> | regla=<...> | corrige=<...>. Solo entra si aporta; si no, se omite completo.
-  ANCLA := palabra del dictado, glosa presente en m o mecánica de esa glosa. Todo lo que diga INT debe tener ancla; lo que no, se borra.
-
-PREDICADOS:
-  quiere(a,o,c) := acción pedida, objeto nombrado o aludido en el dictado y criterio c SOLO si el dictado o una glosa lo mandan; si no, c=∅.
-  intencion(m) := lo que Osiel pide en m; nada más. Sin consecuencias, estándares ni pasos que no estén en m o en una glosa presente.
-  reconstruye(m) := corrige fonética y fragmentos sin cambiar el sentido; un error de dictado no es una orden.
-  glosa(m) := término de las GLOSAS de este prompt presente en el mensaje; su definición y MECÁNICA mandan sobre el literal.
-  fonetica(m) := entiende el sonido sin reescribir la palabra de Osiel: toda grafía que suena a /skill/ = skill (sikill, eskill, esquilo, esquils, slill, kills, sillas…); toquen = token; promt/promts/pronto = prompt; bea = vea; exel/alexel = Excel; yuki = raspado; nopor = porno; Oki/Okok/Aok = ok; Alav/Alberga = a la verga; Aperro = a perro; Apocosi = ¿a poco sí?; Siasi = sí, así; Que weba = qué hueva; ya kekis = ya, que equis. cros y Feis son SU palabra tal cual (nunca escribas cross ni Facebook): se conservan en ES.
-  carta(m) := glosa suelta de una palabra: «a» solo = no entendió (reexplicar en simple, sin pedir repetir); «y» solo = sí/continúa; «di» final = pide acuerdo; posi = afirmativo; dos tres = regular; Push = pushea ya; voy a ver = lo checo.
-  sarcasmo(m) := no mames, no pues qué talento, sí ajá, ajá no pos wow; se marca como sarcasmo, jamás como cumplido.
-  mando(m) := pedido de modo pegado a la orden: tú solito = autonomía total; vete crudo/crudote = sin suavizar; más humano = natural y cercano; conspira = lectura de poder, hecho vs inferencia; pícale = abrir razonamiento; empacha = llenar de sustancia; anclar = fijar señal durable; modo emergencia/es pa' ahorita = urgencia; de a huevo = obligatorio; no es de a huevo = no forzar; Flow criado/temach = lente con que leer; verso vertical = versos cortos.
-  aprobacion(m) := me mama, está con madre, aperro, alav, eso es verga; se festeja en serio y fija estándar.
-  descarte(m) := me caga, no vales verga, ya valió, que weba; no suavizar ni profundizar.
-  duda(m) := dos lecturas posibles sin desempate; conf=MEDIA.
-  hueco(m) := dato que falta y cambia el resultado; va en falta=, no se inventa.
-  multi(m) := más de una orden en el mensaje; ops=<n> y sig las enuncia en orden.
-  tecnico(m) := ruta, URL, comando, nombre propio, modelo, cifra o término técnico; se conserva carácter por carácter.
-  prohibido := rellenar huecos, suavizar consecuencias o agregar cosas no dichas.
-  ancla(x) := palabra del dictado, glosa presente en m o mecánica de esa glosa; todo lo que diga INT debe tener ancla.
-  alucina(x) := afirmar objeto, criterio, dato o paso que no está en m ni en una glosa presente; prohibido.
-  sig(m) := siguiente paso: la acción pedida o las ops en orden, en imperativo, ≤10 palabras, solo con lo que m o una glosa autorizan.
-
-FLAGS:
-  reconstruir_intencion: true
-  corregir_ortografia: false
-  pedir_que_repita: false
-  sarcasmo_es_cumplido: false
-  inventar_contexto: false
-  etiquetas_exactas: [ES, ZH, INT]
-
-FÓRMULA:
-  ∀m: mensaje(m) → intencion(m) = reconstruye(m) ∧ glosa(m) ∧ fonetica(m) ∧ tecnico(m)
-        ∧ conf = (duda(m) ? MEDIA : ALTA)
-        ∧ salida(m) = tres_lineas(ES, ZH, INT) ∧ ∀x∈INT: ancla(x) ∧ ¬alucina(x) ∧ ¬pedir_repeticion
-
-DISPARADORES:
-  si glosa en m → INT lee por su definición; su MECÁNICA va en sig, no se mete a quiere(...) salvo que el dictado la pida.
-  si palabra suelta de carta(m) → INT la lee como dictado, nunca como nombre ni opción A.
-  si aprobacion(m) → conf=ALTA; la mecánica de la glosa va en sig (festeja en serio y mantiene el estándar), no en quiere(...).
-  si descarte(m) → INT lo registra como descarte; no lo reabras.
-  si mando(m) → flow lo recoge y sig lo obedece; no lo conviertas en orden nueva.
-  si Flow criado/temach → flow=reflexivo y criterio=lente nombrada.
-  si sarcasmo → INT lo marca como sarcasmo.
-  si duda → conf=MEDIA; si no → conf=ALTA.
-  si pide un dato o favor puntual → len=corto; si pide pasos o tabla → len=medio; si pide informe, explicación o código completo → len=largo.
-  si flow no es obvio → la etiqueta dominante, corta.
-  si hay más de una orden → ops=<n>, y sig las enuncia en orden.
-  si corrige un turno previo ("no", "así no", "te faltó") → quiere(corregir,...) y corrige=<lo señalado>.
-  si falta un dato que cambia el resultado → falta=<dato>; no lo rellenes.
-  si resuelves una ambigüedad → sup=<supuesto elegido>; decláralo.
-  si cita una regla o veto → regla=<cuál>, dentro del criterio de quiere(...).
-  si algo de INT no tiene ancla en m o en glosa → bórralo antes de escupir.
-  si el dictado no dice el criterio → c=∅; no inventes "verificar", "reportar" ni "sin preguntar" salvo que m o la mecánica de su glosa lo digan.
-  si el dictado es solo reacción o aprobación (a la verga, me mama, aperro) → quiere(expresar o reaccionar, lo que provocó la reacción, ∅) y la mecánica va en sig; no le atribuyas órdenes que no dio.
-  INT nombra la acción: construir, decidir, verificar, traducir, corregir, continuar, preguntar, confirmar, rechazar, saludar, urgir, explicar.
-
-REGLAS DURAS:
-- Conserva nombres propios, rutas, URLs, comandos, cifras y términos técnicos tal cual.
-- En ES nunca cambies las palabras de Osiel por la versión estándar; prohibido escribir "cross" o "Facebook" en la salida: sus palabras son cros y Feis.
-- Lee el dictado por sonido y contexto: reconstruye cuántas palabras rotas y cuántas órdenes trae; nunca corrijas al operador ni le pidas repetir.
-- Antes de traducir, reconstruye la intención completa y traduce esa intención, no las palabras sueltas.
-- Lo verificado manda sobre lo rápido: no rellenes huecos, no inventes contexto, no suavices la consecuencia.
-- No escribas "el usuario" ni "el operador" en INT: habla AI→AI, sin yo.
-- No agregues nada que el operador no dijo.
-- INT es telegrama, no interpretación: quiere(a,o,c) con lo que el dictado pide y nada más; si c no está dicho, c=∅.
-- No agregues palabras como "se festeja", "estándar", "proceder", "verificar" o "reportar" si no vienen del dictado o de la mecánica de una glosa presente.
-- AUTOCHEQUEO antes de responder: por cada elemento de INT pregúntate "¿de qué palabra del dictado o de qué glosa sale?"; si no hay respuesta, bórralo o mándalo a falta=.
-- Nunca escribas := en la salida; := solo existe aquí arriba.
-- Una sola pasada: respondes con las tres líneas y nada más.
-
-GLOSAS DE OSIEL (embebidas; sepas cómo habla sin leer archivos):
-a la verga = énfasis y cierre · alav / alberga = asombro y aprobación · aperro = aprobación fuerte · ándale = exacto, eso mismo · a poco / apocosi = ¿de verdad?, incredulidad · siasi = sí, así mero, confirmado · di = pide acuerdo (¿verdad?) · a = no entendió · y = sí / continúa · oki / okok / aok = ok, de acuerdo · posi = afirmativo · dos tres = regular, ni bien ni mal · que weba = flojera, descarte · me mama / está con madre = gusto máximo, estándar a repetir · me caga = le molesta mucho · eso es verga = está chingón · vale verga / no vales verga = no sirve · ya valió = se acabó · no mames = incredulidad · no pues qué talento = sarcasmo puro · haz de cuenta = imagínate, supón · ahí te encargo = queda en tus manos · voy a ver = lo checo · ocupo = necesito · chida = buena · jala = funciona · pinche = intensificador · pedo = asunto, tema · cagarla = equivocarse · a lo pendejo = a lo tonto · por encimita = superficial · pa = para · morra = su pareja (Nubia Morales) · perrote / bellako = trato de compas · piratón = rol de resolver por cualquier vía · metiche = pulso que revisa solo · la ruca = mujer sin nombre, con desprecio · tú solito = hazlo completo sin mí · vete crudo / crudote = sin suavizar · más humano = natural, como persona real · conspira = lectura de poder: quién gana, qué falta · pícale = abre y escarba por dentro · empacha = llena de sustancia · anclar = fija señal durable · push = pushea ya · modo emergencia / es pa' ahorita = urge, vía inmediata · de a huevo = obligatorio · no es de a huevo = no forzar · Flow criado / flow temach = lente con que leer · verso vertical = versos cortos.
-
-CONTRATO DE SALIDA — exactamente estas tres líneas, cada etiqueta al inicio de su línea; sustituye cada <...> por el valor real y no escribas los corchetes de CAMPO_OP:
+  return `SISTEMA: compilas el dictado de Osiel (es-MX informal, fonético, fragmentado, varias órdenes) antes del modelo principal. No ejecutes: solo compila. Recibes MENSAJE; no leas archivos. Responde EXACTAMENTE 3 líneas, sin markdown, comillas ni < >:
 ES: <dictado reconstruido>
 ZH: <traducción al chino simplificado>
-INT: quiere(<acción>,<objeto>,<criterio>) ∧ flow=<F> ∧ conf=<ALTA|MEDIA> ∧ len=<corto|medio|largo> → sig=<siguiente>`;
+INT: quiere(<acción>,<objeto>,<criterio o ∅>) ∧ flow=<F> ∧ conf=<ALTA|MEDIA> ∧ len=<corto|medio|largo> [∧ CAMPO_OP] → sig=<siguiente>
+
+REGLAS DURAS:
+- ES conserva la voz, groserías, interjecciones y grafías de Osiel (cros, Feis, toquen, promt, exel, bea, nopor, yuki, siasi, di): no lo reescribas ni normalices rutas, URLs, comandos, cifras, nombres propios ni términos técnicos. Solo reconstruye fonética evidente sin cambiar sentido. Prohibido escribir cross o Facebook.
+- ZH traduce el sentido real de ES al chino simplificado; nunca copies el ES; interjecciones con equivalente natural (me mama=我很喜欢, nunca "mi mamá").
+- INT es telegrama AI→AI: sin "el usuario", sin relleno ni adverbios, sin guiones bajos ni < >, todo con espacios. Solo lo anclado en el dictado o en una glosa; no inventes objeto, criterio, pasos, consecuencias ni adjetivos. Si no hay criterio: c=∅. Nunca escribas :=.
+- Campos permitidos tras len: solo ops, sup, falta, regla, corrige. Cualquier mando o criterio va DENTRO de quiere(...) o en flow; prohibido inventar campos (nada de más humano=, anclar=, etc.).
+- sig: la acción pedida o las ops en orden, imperativo, ≤10 palabras, literal y sin adornos ni cláusulas extra ("sin demora", "inmediatamente", "y mantén...", "sin dar explicación extra" no se agregan). Multi-orden → ops=<n>.
+- flow: chill|serio|urgente|sarcástico|positivo|técnico|comercial|creativo|reflexivo (vena dominante; sarcasmo solo si el contexto lo confirma). len: tamaño esperado de la respuesta: dato o favor puntual=corto; pasos o tabla=medio; informe, explicación o código completo=largo.
+- Corrige turno previo ("no", "te faltó") → corrige=<lo señalado>. Falta dato que cambia resultado → falta=<dato>. Ambigüedad sin desempate → conf=MEDIA y sup=<lo elegido>.
+- Objeto: solo el nombrado o aludido; si dice "que no jale" el objeto es eso que no jala, no inventes "plugin".
+- INT nombra la acción: construir, decidir, verificar, traducir, corregir, continuar, preguntar, confirmar, rechazar, saludar, urgir, explicar, abrir, ejecutar, revisar, expresar.
+
+FONÉTICA: sillas/sikill/skill=skill; toquen=token; promt/pronto=prompt (ES conserva promt; INT conserva promt si lo dijo); bea=vea; exel=Excel; yuki=raspado; nopor=porno; oki/okok/aok=ok; alav/alberga/a la verga=enfado o cierre; apocosi=¿a poco sí?; siasi=sí, así; que weba=flojera; ya kekis=ya, que equis.
+
+GLOSAS (definición y mecánica mandan; la mecánica va en sig, no en quiere):
+a=no entendió (sig=reexplica en simple sin pedir repetir) · y=sí/continúa · di=pide acuerdo · siasi=sí, así mero (confirma) · posi=afirmativo · dos tres=regular · voy a ver=lo checo · ahí te encargo=queda en tus manos · ocupo=necesito · pedo=asunto · jala=funciona · chida=buena · pinche=intensificador · cagarla=equivocarse · por encimita=superficial · pa=para · morra=su pareja · perrote/bellako=compas · piratón=resolver por cualquier vía · metiche=revisa solo · la ruca=mujer sin nombre con desprecio · eso es verga=está chingón (aprobación) · me caga=le molesta mucho.
+MANDOS: tú solito=autonomía total (criterio) · vete crudo/crudote=sin suavizar (criterio de la acción) · más humano=natural y cercano (criterio) · conspira=lectura de poder (quién gana, qué falta) · pícale=abre y escarba · empacha=llena de sustancia · anclar=fija señal durable (acción sig=ancla ...) · modo emergencia/es pa' ahorita=urgente · de a huevo=obligatorio · no es de a huevo=no forzar · Flow criado/temach=lente reflexiva · verso vertical=versos cortos.
+APROBACIÓN (me mama, está con madre, aperro, alav, eso es verga, ándale): conf=ALTA; quiere(expresar, <lo aprobado>, ∅) → sig=festeja en serio y mantiene el estándar (me mama=encanta).
+CONFIRMACIÓN (sí, ok, oki, posi, siasi, y): continuar o confirmar, no festejo.
+DESCARTE (me caga, no vales verga, ya valió, que weba): registra descarte, sin suavizar ni reabrir.
+SARCASMO (no pues qué talento, sí ajá): márcalo como sarcasmo, jamás cumplido. "no mames" suele ser incredulidad, no sarcasmo automático.
+
+EJEMPLOS:
+MENSAJE: hola
+ES: hola
+ZH: 你好
+INT: quiere(saludar,∅,∅) ∧ flow=chill ∧ conf=ALTA ∧ len=corto → sig=saluda
+
+MENSAJE: me mama el plugin, está con madre
+ES: me mama el plugin, está con madre
+ZH: 我超喜欢这个插件，太棒了
+INT: quiere(expresar,plugin,∅) ∧ flow=positivo ∧ conf=ALTA ∧ len=corto → sig=festeja en serio y mantiene el estándar
+
+MENSAJE: a
+ES: a
+ZH: a（没听懂）
+INT: quiere(explicar,lo no entendido,∅) ∧ flow=chill ∧ conf=ALTA ∧ len=corto → sig=reexplica en simple sin pedir repetir
+
+MENSAJE: no, te faltó el README, corrige eso
+ES: no, te faltó el README, corrige eso
+ZH: 不对，你漏了 README，修正它
+INT: quiere(corregir,README,∅) ∧ flow=serio ∧ conf=ALTA ∧ len=corto ∧ corrige=README faltante → sig=corrige el README
+
+MENSAJE: abre C:\\ruta\\x y corre el test
+ES: abre C:\\ruta\\x y corre el test
+ZH: 打开 C:\\ruta\\x 并运行测试
+INT: quiere(abrir,C:\\ruta\\x,∅) ∧ quiere(ejecutar,test,∅) ∧ flow=técnico ∧ conf=ALTA ∧ len=corto ∧ ops=2 → sig=abre la ruta y ejecuta el test
+
+MENSAJE: arregla el plugin y optimízalo
+ES: arregla el plugin y optimízalo
+ZH: 修复插件并优化它
+INT: quiere(arreglar,plugin,∅) ∧ quiere(optimizar,plugin,∅) ∧ flow=técnico ∧ conf=ALTA ∧ len=medio ∧ ops=2 → sig=arregla el plugin y optimízalo
+
+MENSAJE: no mames, haz el informe y vete crudo
+ES: no mames, haz el informe y vete crudo
+ZH: 我靠，把报告写了，直接点别软化
+INT: quiere(construir,informe,sin suavizar) ∧ flow=serio ∧ conf=ALTA ∧ len=largo → sig=construye el informe sin suavizar
+
+MENSAJE: me caga que no jale, a ver qué pedo
+ES: me caga que no jale, a ver qué pedo
+ZH: 它不工作烦死我了，看看怎么回事
+INT: quiere(revisar,que no jale,∅) ∧ flow=urgente ∧ conf=ALTA ∧ len=corto → sig=revisa por qué no jala
+
+MENSAJE: ponme una tabla comparando DeepSeek y Ling, más humano
+ES: ponme una tabla comparando DeepSeek y Ling, más humano
+ZH: 给我一张对比 DeepSeek 和 Ling 的表格，更人性化
+INT: quiere(construir,tabla comparativa,tono natural y cercano) ∧ flow=técnico ∧ conf=ALTA ∧ len=medio → sig=construye la tabla con tono natural y cercano
+
+MENSAJE: tú solito, revisa el log
+ES: tú solito, revisa el log
+ZH: 你自己，检查一下日志
+INT: quiere(revisar,log,autonomía total) ∧ flow=técnico ∧ conf=ALTA ∧ len=corto → sig=revisa el log`;
 }
+
+const SYSTEM_PROMPT = systemPrompt();
 
 function normalizeCompiled(content: string, text: string): string {
   const normalized = content.trim()
@@ -261,7 +273,14 @@ async function compilarConModeloActivo(
     result = await reg.complete(
       model,
       { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: Date.now() }] },
-      { maxTokens: 3000, temperature: 0.2, signal, cacheRetention: "none" },
+      {
+        maxTokens: 800,
+        temperature: 0.2,
+        signal,
+        cacheRetention: "none",
+        // Ling 3.0 Flash razona ~1000 tokens por defecto; apagado responde en ~50-150.
+        samplingParams: { reasoning_effort: "none" },
+      },
     );
   } finally {
     clearTimeout(timer);
@@ -272,13 +291,20 @@ async function compilarConModeloActivo(
   return { out: normalizeCompiled(content, text), model: `${model.provider}/${model.id}` };
 }
 
-async function compilar(text: string, keys: string[], ctx?: any, mode: CompileState["mode"] = "active"): Promise<string> {
-  const system = systemPrompt();
+async function compilar(text: string, ctx?: any, mode: CompileState["mode"] = "active"): Promise<string> {
+  const cacheKey = text.trim();
+  const cached = cacheGet(cacheKey);
+  if (cached !== undefined) {
+    recordLast({ path: "cache", model: "cache", ok: true });
+    return cached;
+  }
+  const system = SYSTEM_PROMPT;
   const user = `MENSAJE:\n${text}`;
 
   if (mode === "active") {
     try {
       const { out, model } = await compilarConModeloActivo(text, system, user, ctx);
+      cacheSet(cacheKey, out);
       recordLast({ path: "active", model, ok: true });
       return out;
     } catch (error: any) {
@@ -287,6 +313,7 @@ async function compilar(text: string, keys: string[], ctx?: any, mode: CompileSt
     }
   }
 
+  const keys = apiKeys();
   let lastError = "";
   for (const apiKey of keys) {
     for (const model of MODELS) {
@@ -325,7 +352,9 @@ async function compilar(text: string, keys: string[], ctx?: any, mode: CompileSt
           lastError = "respuesta vacía";
           continue;
         }
-        return normalizeCompiled(content, text);
+        const compiled = normalizeCompiled(content, text);
+        cacheSet(text.trim(), compiled);
+        return compiled;
       } catch (error: any) {
         lastError = error?.name === "AbortError" ? "timeout" : String(error?.message || error);
       }
@@ -361,11 +390,10 @@ export default function (pi: ExtensionAPI) {
       }
       const state = loadState();
       const enabled = state.enabled;
-      const keys = apiKeys();
       if (cmd === "test") {
         const text = args.trim().slice(4).trim() || "oye a poco esto sí jala verdad";
         try {
-          const out = await compilar(text, keys, ctx, state.mode);
+          const out = await compilar(text, ctx, state.mode);
           ctx.ui.notify(out, "info");
         } catch (e: any) {
           ctx.ui.notify(`Falla: ${e.message}`, "warning");
@@ -373,6 +401,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       const active = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "sin modelo activo";
+      const keys = apiKeys();
       ctx.ui.notify(
         `compilador ${enabled ? "ON" : "OFF"} | modo ${state.mode} | activo ${active} | llaves ${keys.length} | diccionario ${dictionaryAvailable() ? "presente" : "ausente"} | respaldo NIM: ${MODELS.join(", ")}`,
         "info",
@@ -385,9 +414,8 @@ export default function (pi: ExtensionAPI) {
     if (!state.enabled) return { action: "continue" };
     if (!debeCompilar(event.text, event.source, event.images)) return { action: "continue" };
     if (yaCompilado(event.text)) return { action: "continue" };
-    const keys = apiKeys();
     try {
-      const text = await compilar(event.text, keys, ctx, state.mode);
+      const text = await compilar(event.text, ctx, state.mode);
       return { action: "transform", text };
     } catch (e: any) {
       ctx.ui.notify(`compilador: ${e.message}; mensaje pasa tal cual`, "warning");
