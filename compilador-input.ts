@@ -28,7 +28,10 @@ const MODELS = [
 const STATE_PATH = join(homedir(), ".pi", "agent", "compilador-input.json");
 const LAST_PATH = join(homedir(), ".pi", "agent", "compilador-input-last.json");
 // Modelo fijado por orden de Osiel (2026-12-20): el DeepSeek 1214 que usa.
-const PINNED_PROVIDER = "vercel-ai-gateway";
+// El id del provider cambió entre versiones de Pi ("vercel" vs
+// "vercel-ai-gateway"); por eso se resuelve por modelo activo y luego por id
+// en cualquier provider registrado, nunca por un id de provider fijo.
+const PINNED_PROVIDER = "vercel";
 const PINNED_MODEL_ID = "deepseek/deepseek-v4.1-flash-1214";
 const RULES_PATH = join(homedir(), "OOAZ", "AGENTS.md");
 const DICT_PATH = join(
@@ -205,6 +208,27 @@ function normalizeCompiled(content: string, text: string): string {
   return hasLines ? normalized : `ES: ${text}\n${normalized}`;
 }
 
+// Si el mensaje ya viene compilado (turno reenviado/pegado), no se recompila.
+function yaCompilado(text: string): boolean {
+  return /^ES\s*:/m.test(text) && /^ZH\s*:/m.test(text) && /^INT\s*:/m.test(text);
+}
+
+// Hereda el modelo activo de Pi; si no hay, busca el 1214 por id en cualquier
+// provider; último recurso, el fijado por nombre de provider.
+function resolveModel(ctx: any): any {
+  const reg = ctx?.modelRegistry;
+  if (!reg?.complete) return undefined;
+  if (ctx?.model) return ctx.model;
+  try {
+    const all = [...(reg.getAvailable?.() ?? []), ...(reg.getAll?.() ?? [])];
+    const byId = all.find((m: any) => m?.id === PINNED_MODEL_ID);
+    if (byId) return byId;
+  } catch {
+    // sin catálogo: se intenta el fijado
+  }
+  return reg.find?.(PINNED_PROVIDER, PINNED_MODEL_ID);
+}
+
 function recordLast(info: Record<string, unknown>): void {
   try {
     writeFileSync(
@@ -223,16 +247,27 @@ async function compilarConModeloActivo(
   user: string,
   ctx: any,
 ): Promise<string> {
-  const registry = ctx?.modelRegistry;
-  const pinned = registry?.find?.(PINNED_PROVIDER, PINNED_MODEL_ID);
-  if (!pinned || !registry?.complete) throw new Error("DeepSeek 1214 no disponible en el registro");
-  const result = await registry.complete(
-    pinned,
-    { systemPrompt: system, messages: [{ role: "user", content: user }] },
-    { maxTokens: 3000, temperature: 0.2, signal: ctx?.signal },
-  );
+  const model = resolveModel(ctx);
+  if (!model) throw new Error("sin modelo activo ni DeepSeek 1214 en el registro");
+  const reg = ctx.modelRegistry;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const signal = ctx?.signal && typeof AbortSignal.any === "function"
+    ? AbortSignal.any([ctx.signal, controller.signal])
+    : controller.signal;
+  let result: any;
+  try {
+    result = await reg.complete(
+      model,
+      { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: Date.now() }] },
+      { maxTokens: 3000, temperature: 0.2, signal, cacheRetention: "none" },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  if (result?.stopReason === "aborted") throw new Error("timeout o cancelado");
   const content = extractText(result?.content);
-  if (!content) throw new Error(result?.errorMessage || "respuesta vacía de DeepSeek 1214");
+  if (!content) throw new Error(result?.errorMessage || "respuesta vacía del modelo activo");
   return normalizeCompiled(content, text);
 }
 
@@ -243,11 +278,12 @@ async function compilar(text: string, keys: string[], ctx?: any, mode: CompileSt
   if (mode === "active") {
     try {
       const out = await compilarConModeloActivo(text, system, user, ctx);
-      recordLast({ path: "pinned", model: `${PINNED_PROVIDER}/${PINNED_MODEL_ID}`, ok: true });
+      const active = ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : `${PINNED_PROVIDER}/${PINNED_MODEL_ID}`;
+      recordLast({ path: "active", model: active, ok: true });
       return out;
     } catch (error: any) {
-      // Si el 1214 falla, cae al respaldo NIM sin romper el turno.
-      recordLast({ path: "pinned", model: `${PINNED_PROVIDER}/${PINNED_MODEL_ID}`, ok: false, error: String(error?.message || error) });
+      // Si el modelo activo falla (timeout, sin auth…), cae al respaldo NIM sin romper el turno.
+      recordLast({ path: "active", model: `${PINNED_PROVIDER}/${PINNED_MODEL_ID}`, ok: false, error: String(error?.message || error) });
     }
   }
 
@@ -328,10 +364,6 @@ export default function (pi: ExtensionAPI) {
       const keys = apiKeys();
       if (cmd === "test") {
         const text = args.trim().slice(4).trim() || "oye a poco esto sí jala verdad";
-        if (!keys.length) {
-          ctx.ui.notify("Sin llave NVIDIA: no se puede probar", "warning");
-          return;
-        }
         try {
           const out = await compilar(text, keys, ctx, state.mode);
           ctx.ui.notify(out, "info");
@@ -352,11 +384,8 @@ export default function (pi: ExtensionAPI) {
     const state = loadState();
     if (!state.enabled) return { action: "continue" };
     if (!debeCompilar(event.text, event.source, event.images)) return { action: "continue" };
+    if (yaCompilado(event.text)) return { action: "continue" };
     const keys = apiKeys();
-    if (!keys.length) {
-      ctx.ui.notify("compilador: sin llave NVIDIA, mensaje pasa tal cual", "warning");
-      return { action: "continue" };
-    }
     try {
       const text = await compilar(event.text, keys, ctx, state.mode);
       return { action: "transform", text };
