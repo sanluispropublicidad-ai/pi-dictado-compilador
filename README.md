@@ -8,6 +8,16 @@ Extensión para [Pi](https://github.com/earendil-works/pi) que intercepta cada m
 - **ZH** — la intención completa en chino simplificado: densidad y desambiguación.
 - **INT** — la orden anclada: acción, objeto, criterio. Sin ancla, no se inventa.
 
+## Estructura del repositorio
+
+| Ruta | Uso |
+|---|---|
+| `compilador-input.ts`, `package.json`, `README.md` | Versión de escritorio / PC que ya jala bien; es la entrada del paquete Git. |
+| `versión pi android/` | Variante para Pi Android ya usada y actualizada a v6, con su propio `README.md`. |
+| OOAZ `08-PLUGINS-Y-EXTENSIONES/pi/plugins/` | Respaldo y documentación de administración (fuera de este repo). |
+
+Al cambiar el plugin se sincronizan la raíz, `versión pi android/`, el respaldo de OOAZ y los README; después se corre la verificación y se hace push en ambos repos.
+
 ## Instalar
 
 En Pi for Android o en Pi de escritorio, instala el paquete desde este repo:
