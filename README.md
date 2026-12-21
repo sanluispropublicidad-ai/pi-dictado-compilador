@@ -36,7 +36,7 @@ No compila comandos, rutas, bloques pegados ni textos largos: eso pasa tal cual.
 
 ## Motor
 
-Ling 3.0 Flash (`inclusionai/ling-3.0-flash`) vía Vercel AI Gateway, con respaldo NVIDIA NIM. Sin llaves en el código: usa tu credencial configurada en Pi o `NVIDIA_API_KEY` del entorno.
+Ling 3.0 Flash (`inclusionai/ling-3.0-flash`) vía Vercel AI Gateway **llamando la API directo** con la llave local de `~/.pi/agent/auth.json` (provider `vercel`, o `VERCEL_AI_GATEWAY_KEY`), sin llave en el código ni en el repo. Si falla, intenta el modelo registrado en Pi y al final el respaldo NVIDIA NIM. `compilador-input-last.json` registra `path: "gateway"` cuando responde la API directa.
 
 ## Velocidad (optimizado 2026-12-21)
 

@@ -44,7 +44,8 @@ En esta máquina, el archivo vivo queda en `~/.pi/agent/git/github.com/sanluispr
 
 ## Motor y optimizaciones v6
 
-- Motor fijado (**PINNED** por orden de Osiel, 2026-12-21): `vercel/inclusionai/ling-3.0-flash` vía Vercel AI Gateway, credencial en `~/.pi/agent/auth.json` (nunca literal en el código).
+- Motor fijado (**PINNED** por orden de Osiel, 2026-12-21): `vercel/inclusionai/ling-3.0-flash` vía Vercel AI Gateway, **API directa** con la llave local de `~/.pi/agent/auth.json` (nunca literal en el código); fallback a registro Pi y NIM.
+- `compilador-input-last.json` muestra `path: "gateway"` cuando compiló la API directa.
 - Parámetros: `maxTokens: 800`, `temperature: 0.2`, `samplingParams: { reasoning_effort: "none" }`.
 - Prompt v6 compacto + few-shot: ~2,450 tokens de sistema (v5 ~3,460), mismas reglas de ancla y glosas.
 - Respaldo NVIDIA NIM en orden: `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3.5-super-vl-120b-a12b`; timeout 35 s por modelo.

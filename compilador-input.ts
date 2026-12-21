@@ -24,6 +24,9 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 const ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
+const GATEWAY_ENDPOINT = "https://ai-gateway.vercel.sh/v1/chat/completions";
+const GATEWAY_MODEL = "inclusionai/ling-3.0-flash";
+const AUTH_PATH = join(homedir(), ".pi", "agent", "auth.json");
 const MODELS = [
   "poolside/laguna-xs-2.1",
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
@@ -32,9 +35,10 @@ const MODELS = [
 const STATE_PATH = join(homedir(), ".pi", "agent", "compilador-input.json");
 const LAST_PATH = join(homedir(), ".pi", "agent", "compilador-input-last.json");
 // Motor del compilador (orden de Osiel 2026-12-21): Ling 3.0 Flash vía
-// Vercel AI Gateway. Se resuelve por id en cualquier provider registrado
-// (el nombre del provider cambia entre versiones de Pi), luego hereda el
-// modelo activo de la sesión.
+// Vercel AI Gateway. La vía principal llama la API directo con la llave de
+// ~/.pi/agent/auth.json (provider vercel) o VERCEL_AI_GATEWAY_KEY; nunca se
+// escribe la llave en el código. Si no hay llave o falla, intenta el modelo
+// registrado en Pi y al final el respaldo NVIDIA NIM.
 const PINNED_PROVIDER = "vercel";
 const PINNED_MODEL_ID = "inclusionai/ling-3.0-flash";
 const RULES_PATH = join(homedir(), "OOAZ", "AGENTS.md");
@@ -254,6 +258,64 @@ function recordLast(info: Record<string, unknown>): void {
   }
 }
 
+function gatewayKey(): string | undefined {
+  try {
+    const auth = JSON.parse(readFileSync(AUTH_PATH, "utf8"));
+    const key = auth?.vercel?.key;
+    if (typeof key === "string" && key.trim()) return key.trim();
+  } catch {
+    // sin auth.json o ilegible: se usa el entorno
+  }
+  const env = process.env.VERCEL_AI_GATEWAY_KEY?.trim();
+  return env || undefined;
+}
+
+async function compilarConGatewayDirecto(
+  text: string,
+  system: string,
+  user: string,
+): Promise<{ out: string; model: string }> {
+  const key = gatewayKey();
+  if (!key) throw new Error("sin llave de Vercel AI Gateway en auth.json");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(GATEWAY_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: GATEWAY_MODEL,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        temperature: 0.2,
+        max_tokens: 800,
+        reasoning_effort: "none",
+      }),
+      signal: controller.signal,
+    });
+  } catch (error: any) {
+    throw new Error(error?.name === "AbortError" ? "timeout o cancelado" : String(error?.message || error));
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`gateway HTTP ${response.status}${body ? `: ${body.slice(0, 160)}` : ""}`);
+  }
+  const data: any = await response.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== "string" || !content.trim()) {
+    throw new Error(data?.error?.message || "respuesta vacía del gateway");
+  }
+  return { out: normalizeCompiled(content, text), model: `vercel/${GATEWAY_MODEL}` };
+}
+
 async function compilarConModeloActivo(
   text: string,
   system: string,
@@ -302,6 +364,14 @@ async function compilar(text: string, ctx?: any, mode: CompileState["mode"] = "a
   const user = `MENSAJE:\n${text}`;
 
   if (mode === "active") {
+    try {
+      const { out, model } = await compilarConGatewayDirecto(text, system, user);
+      cacheSet(cacheKey, out);
+      recordLast({ path: "gateway", model, ok: true });
+      return out;
+    } catch (error: any) {
+      recordLast({ path: "gateway", model: `vercel/${GATEWAY_MODEL}`, ok: false, error: String(error?.message || error) });
+    }
     try {
       const { out, model } = await compilarConModeloActivo(text, system, user, ctx);
       cacheSet(cacheKey, out);
