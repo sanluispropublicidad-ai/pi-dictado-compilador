@@ -27,12 +27,12 @@ const MODELS = [
 ];
 const STATE_PATH = join(homedir(), ".pi", "agent", "compilador-input.json");
 const LAST_PATH = join(homedir(), ".pi", "agent", "compilador-input-last.json");
-// Modelo fijado por orden de Osiel (2026-12-20): el DeepSeek 1214 que usa.
-// El id del provider cambió entre versiones de Pi ("vercel" vs
-// "vercel-ai-gateway"); por eso se resuelve por modelo activo y luego por id
-// en cualquier provider registrado, nunca por un id de provider fijo.
+// Motor del compilador (orden de Osiel 2026-12-21): Ling 3.0 Flash vía
+// Vercel AI Gateway. Se resuelve por id en cualquier provider registrado
+// (el nombre del provider cambia entre versiones de Pi), luego hereda el
+// modelo activo de la sesión.
 const PINNED_PROVIDER = "vercel";
-const PINNED_MODEL_ID = "deepseek/deepseek-v4.1-flash-1214";
+const PINNED_MODEL_ID = "inclusionai/ling-3.0-flash";
 const RULES_PATH = join(homedir(), "OOAZ", "AGENTS.md");
 const DICT_PATH = join(
   homedir(),
@@ -213,20 +213,21 @@ function yaCompilado(text: string): boolean {
   return /^ES\s*:/m.test(text) && /^ZH\s*:/m.test(text) && /^INT\s*:/m.test(text);
 }
 
-// Hereda el modelo activo de Pi; si no hay, busca el 1214 por id en cualquier
-// provider; último recurso, el fijado por nombre de provider.
+// Busca el motor fijado (Ling 3.0 Flash) por id en cualquier provider; si no
+// está, hereda el modelo activo de Pi; último recurso, el fijado por provider.
 function resolveModel(ctx: any): any {
   const reg = ctx?.modelRegistry;
   if (!reg?.complete) return undefined;
-  if (ctx?.model) return ctx.model;
   try {
+    const direct = reg.find?.(PINNED_PROVIDER, PINNED_MODEL_ID);
+    if (direct) return direct;
     const all = [...(reg.getAvailable?.() ?? []), ...(reg.getAll?.() ?? [])];
     const byId = all.find((m: any) => m?.id === PINNED_MODEL_ID);
     if (byId) return byId;
   } catch {
-    // sin catálogo: se intenta el fijado
+    // sin catálogo: se intenta el modelo activo
   }
-  return reg.find?.(PINNED_PROVIDER, PINNED_MODEL_ID);
+  return ctx?.model;
 }
 
 function recordLast(info: Record<string, unknown>): void {
@@ -246,9 +247,9 @@ async function compilarConModeloActivo(
   system: string,
   user: string,
   ctx: any,
-): Promise<string> {
+): Promise<{ out: string; model: string }> {
   const model = resolveModel(ctx);
-  if (!model) throw new Error("sin modelo activo ni DeepSeek 1214 en el registro");
+  if (!model) throw new Error("sin modelo registrado para compilar");
   const reg = ctx.modelRegistry;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -267,8 +268,8 @@ async function compilarConModeloActivo(
   }
   if (result?.stopReason === "aborted") throw new Error("timeout o cancelado");
   const content = extractText(result?.content);
-  if (!content) throw new Error(result?.errorMessage || "respuesta vacía del modelo activo");
-  return normalizeCompiled(content, text);
+  if (!content) throw new Error(result?.errorMessage || "respuesta vacía del modelo");
+  return { out: normalizeCompiled(content, text), model: `${model.provider}/${model.id}` };
 }
 
 async function compilar(text: string, keys: string[], ctx?: any, mode: CompileState["mode"] = "active"): Promise<string> {
@@ -277,12 +278,11 @@ async function compilar(text: string, keys: string[], ctx?: any, mode: CompileSt
 
   if (mode === "active") {
     try {
-      const out = await compilarConModeloActivo(text, system, user, ctx);
-      const active = ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : `${PINNED_PROVIDER}/${PINNED_MODEL_ID}`;
-      recordLast({ path: "active", model: active, ok: true });
+      const { out, model } = await compilarConModeloActivo(text, system, user, ctx);
+      recordLast({ path: "active", model, ok: true });
       return out;
     } catch (error: any) {
-      // Si el modelo activo falla (timeout, sin auth…), cae al respaldo NIM sin romper el turno.
+      // Si el motor fijado falla (timeout, sin auth…), cae al respaldo NIM sin romper el turno.
       recordLast({ path: "active", model: `${PINNED_PROVIDER}/${PINNED_MODEL_ID}`, ok: false, error: String(error?.message || error) });
     }
   }

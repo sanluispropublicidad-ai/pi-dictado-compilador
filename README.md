@@ -26,6 +26,6 @@ No compila comandos, rutas, bloques pegados ni textos largos: eso pasa tal cual.
 
 ## Motor
 
-DeepSeek V4.1 Flash 1214 vía Vercel AI Gateway, con respaldo NVIDIA NIM. Sin llaves en el código: usa tu credencial configurada en Pi o `NVIDIA_API_KEY` del entorno.
+Ling 3.0 Flash (`inclusionai/ling-3.0-flash`) vía Vercel AI Gateway, con respaldo NVIDIA NIM. Sin llaves en el código: usa tu credencial configurada en Pi o `NVIDIA_API_KEY` del entorno.
 
 MIT.
