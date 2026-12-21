@@ -1,0 +1,7 @@
+{
+  "name": "pi-dictado-compilador",
+  "version": "1.0.0",
+  "description": "Compilador de dictado para Pi: ES/ZH/INT antes de que el modelo vea tu mensaje",
+  "license": "MIT",
+  "pi": { "extensions": ["./compilador-input.ts"] }
+}
