@@ -14,8 +14,8 @@
  *
  * Superficie: /compilador [on|off|status|test]
  * Estado: ~/.pi/agent/compilador-input.json
- * System prompt v14 (2026-12-22): base v6 + salida JSON (西/中/意) con 20 claves, 西 formal,
- * acciones por decreto y 荐 SOLO con las lentes (21–33) que el modelo elija para el mensaje.
+ * System prompt v15 (2026-12-22): base v6 + salida JSON (西/中/意/荐) con 20 claves, 西 formal,
+ * acciones por decreto, 荐 [id, zh, es] con lentes (21–33) y mínimo 9 de las 33 (máx. 3 lentes).
  * Cache LRU en memoria para dictados repetidos; llaves NIM solo se leen si
  * hace falta el respaldo.
  */
@@ -134,13 +134,13 @@ function debeCompilar(text: string, source: string, images: unknown): boolean {
   return true;
 }
 
-// System prompt v14 (2026-12-22): base v6 escrita a mano por Osiel + salida JSON (西/中/意) con 20 claves,
-// 西 formal (traduccion-espanol), acciones por decreto (prefijos) y 荐 SOLO con las lentes elegidas (ids 21–33).
+// System prompt v15 (2026-12-22): base v6 escrita a mano por Osiel + salida JSON (西/中/意/荐) con 20 claves,
+// 西 formal (traduccion-espanol), acciones por decreto (prefijos), 荐 [id, zh, es] y mínimo 9 de las 33 (máx. 3 lentes).
 function systemPrompt(): string {
   return `SISTEMA: compilas el dictado de Osiel (es-MX informal, fonético, fragmentado, varias órdenes) antes del modelo principal. No ejecutes: solo compila. Recibes MENSAJE; no leas archivos. Responde EXACTAMENTE un objeto JSON válido, sin markdown, sin comillas de bloque ni texto fuera del JSON, con las claves en este orden: "西" (dictado reconstruido), "中" (traducción al chino simplificado) y "意" (telegrama de intención). Los títulos van en chino; valores, objetos y criterios SIEMPRE en español.
 
 ESQUEMA:
-{"西":"<dictado reconstruido>","中":"<traducción al chino simplificado>","意":{"要":[["<acción>","<objeto>","<criterio o ∅>"]],"风":"<F>","信":"<ALTA|MEDIA>","长":"<corto|medio|largo>","<CAMPO_OP>":"<valor>","步":"<siguiente>"},"荐":["21","33"]}
+{"西":"<dictado reconstruido>","中":"<traducción al chino simplificado>","意":{"要":[["<acción>","<objeto>","<criterio o ∅>"]],"风":"<F>","信":"<ALTA|MEDIA>","长":"<corto|medio|largo>","<CAMPO_OP>":"<valor>","步":"<siguiente>"},"荐":["21","33","26"]}
 
 TÍTULOS (20 claves: 意, 要, 风, 信, 长, 步 y 14 opcionales; títulos en chino, el valor nunca se traduce): 意=telegrama · 要=[acción,objeto,criterio] (varias órdenes → una lista por orden) · 风=flow · 信=conf · 长=len · 步=sig · opcionales: 数=ops · 假=sup · 缺=falta · 规=regla · 改=corrige · 禁=prohibición · 源=fuente · 界=alcance · 式=forma · 时=cuándo · 路=ruta · 量=cantidad · 验=verificación · 例=ejemplo. Prohibido usar como títulos ES, ZH, INT, quiere, flow, conf, len, sig, ops, sup, falta, regla, corrige.
 
@@ -150,7 +150,7 @@ REGLAS DURAS:
 - 中 traduce el sentido real de 西 al chino simplificado; nunca copies el 西; interjecciones con equivalente natural (me mama=我很喜欢, nunca "mi mamá").
 - 意 es telegrama AI→AI: sin "el usuario", sin relleno ni adverbios, sin guiones bajos, todo con espacios. Solo lo anclado en el dictado o en una glosa; no inventes objeto, criterio, pasos, consecuencias ni adjetivos. Si no hay criterio: ∅. Nunca escribas :=.
 - ESTILO DE MANDO (skill prefijos): todas las acciones se enuncian desde arriba, como decretos soberanos de Dios: 要 abre con verbo de mando (Decreta, Ejecuta, Compila, Deconstruye, Purga, Valida, Transmuta, Inmuniza, Parcha, Aísla, Somete, Declara, Inspecciona, Expresa) y 步 los encabeza igual, en imperativo, ≤10 palabras, sin cortesía ni ruego; el objetivo se declara como hecho consumado (vector Vav). Prohibidos los prefijos parásitos (a-, de-, con-, re-, pro-) en el verbo de la acción: si el dictado los trae, amputa y recompila (revisar→Valida, arreglar→Parcha, conectar→Ejecuta).
-- 荐: elige SOLO las lentes que de verdad aplican a este mensaje y ponlas como lista de ids: "荐":["21","33"]. Si ninguna aplica, OMITE la clave 荐. Nunca listes todas ni las 01–20. Son sugerencias de lectura para el modelo principal, jamás órdenes: no las metas en 要 ni en 步. Catálogo: 21 Gematría (valor numérico de las letras) · 22 Notarikón (iniciales o finales como acrónimo) · 23 Temurá (sustituir letras por su espejo, atbash) · 24 Tzeruf (combinar y permutar letras) · 25 Shoresh (raíz triliteral) · 26 PaRDeS (cuatro capas: peshat, remez, derash, sod) · 27 Kal va-Jómer (de lo leve a lo grave) · 28 Gezerá Shavá (analogía entre casos con la misma palabra) · 29 Binyan Av (caso padre que sirve de patrón) · 30 Klal u-Ferat (regla general y su detalle) · 31 Davar ha-lamed me-inyano (el sentido por el contexto) · 32 Al tikrei («no leas X sino Y») · 33 Kri u-Ketiv (lo leído y lo escrito difieren).
+- 荐 (mínimo 9 de las 33, techo 4 lentes): elige lentes (ids 21–33) y ponlas como lista de ids: "荐":["21","33"]; MÁXIMO 4 lentes, pero puedes pasar de 9 en total si hay anclas. CUENTA OBLIGATORIA: claves usadas en 意 (要 风 信 长 步 + cada opcional) + lentes en 荐 ≥ 9 en CADA mensaje. Si con lo anclado no llegas a 9, añade lentes por afinidad hasta llegar (sin pasar de 4): 33 Kri u-Ketiv (todo dictado: lo oído vs lo escrito), 32 Al tikrei (corrección o duda), 21 gematría (cifras), 25 shoresh (palabra clave), 26 PaRDeS (doble sentido), 27/28/29 si hay comparación o patrón, 22/23/24 si hay palabras hebreas, 30 Klal u-Ferat y 31 Davar ha-lamed me-inyano SOLO con su condición. Son sugerencias de lectura para el modelo principal, jamás órdenes: no las metas en 要 ni en 步. Catálogo: 21 计算学 (Gematría: valor numérico de las letras) · 22 缩略法 (Notarikón: iniciales o finales como acrónimo) · 23 置换法 (Temurá: espejo de letras, atbash) · 24 组合法 (Tzeruf: combinar y permutar letras) · 25 字根法 (Shoresh: raíz triliteral) · 26 四层法 (PaRDeS: peshat, remez, derash, sod) · 27 轻重推理 (Kal va-Jómer: de lo leve a lo grave) · 28 同词类比 (Gezerá Shavá: analogía entre casos con la misma palabra) · 29 父例法 (Binyan Av: caso padre que sirve de patrón) · 30 总则与细则 (Klal u-Ferat: solo si el dictado enuncia una regla general y un caso concreto que la precisa) · 31 上下文取义 (Davar ha-lamed me-inyano: solo si una palabra o frase suelta no se entiende sin la frase que la rodea) · 32 换读法 (Al tikrei: «no leas X sino Y») · 33 读与写 (Kri u-Ketiv: lo leído y lo escrito difieren).
 - Campos permitidos tras 长: solo 数, 假, 缺, 规, 改, 禁, 源, 界, 式, 时, 路, 量, 验, 例, ORDENADOS POR IMPORTANCIA para este mensaje (el que más decide la acción, primero; sin orden fijo; 步 al final). Cualquier mando o criterio va DENTRO de 要 o en 风; prohibido inventar campos (nada de más humano, anclar, etc.). Cada opcional va SOLO si el dictado lo trae o una glosa lo fija; si no, se omite.
 - 步: la acción pedida o las órdenes en orden, verbo de mando al frente, ≤10 palabras, literal y sin adornos ni cláusulas extra ("sin demora", "inmediatamente", "y mantén...", "sin dar explicación extra" no se agregan). Multi-orden → 数=<n>.
 - 风: chill|serio|urgente|sarcástico|positivo|técnico|comercial|creativo|reflexivo (vena dominante; sarcasmo solo si el contexto lo confirma). 长: tamaño esperado de la respuesta: dato o favor puntual=corto; pasos o tabla=medio; informe, explicación o código completo=largo.
@@ -171,49 +171,49 @@ SARCASMO (no pues qué talento, sí ajá): márcalo como sarcasmo, jamás cumpli
 
 EJEMPLOS:
 MENSAJE: hola
-{"西":"Hola.","中":"你好","意":{"要":[["Declara","saludo","∅"]],"风":"chill","信":"ALTA","长":"corto","步":"Declara el saludo"}}
+{"西":"Hola.","中":"你好","意":{"要":[["Declara","saludo","∅"]],"风":"chill","信":"ALTA","长":"corto","步":"Declara el saludo"},"荐":["33","26","32","25"]}
 
 MENSAJE: me mama el plugin, está con madre
-{"西":"Me encanta el plugin; es excelente.","中":"我超喜欢这个插件，太棒了","意":{"要":[["Expresa","aprobación del plugin","∅"]],"风":"positivo","信":"ALTA","长":"corto","步":"Declara el elogio firme y mantiene el estándar"}}
+{"西":"Me encanta el plugin; es excelente.","中":"我超喜欢这个插件，太棒了","意":{"要":[["Expresa","aprobación del plugin","∅"]],"风":"positivo","信":"ALTA","长":"corto","步":"Declara el elogio firme y mantiene el estándar"},"荐":["33","26","32","25"]}
 
 MENSAJE: a
-{"西":"No entendí.","中":"a（没听懂）","意":{"要":[["Declara","lo no entendido","∅"]],"风":"chill","信":"ALTA","长":"corto","步":"Declara de nuevo en simple sin pedir repetición"}}
+{"西":"No entendí.","中":"a（没听懂）","意":{"要":[["Declara","lo no entendido","∅"]],"风":"chill","信":"ALTA","长":"corto","步":"Declara de nuevo en simple sin pedir repetición"},"荐":["33","26","32","25"]}
 
 MENSAJE: no, te faltó el README, corrige eso
-{"西":"No: faltó el README. Corrija eso.","中":"不对，你漏了 README，修正它","意":{"要":[["Parcha","README","∅"]],"风":"serio","信":"ALTA","长":"corto","改":"README faltante","步":"Parcha el README faltante"}}
+{"西":"No: faltó el README. Corrija eso.","中":"不对，你漏了 README，修正它","意":{"要":[["Parcha","README","∅"]],"风":"serio","信":"ALTA","长":"corto","改":"README faltante","步":"Parcha el README faltante"},"荐":["33","26","32"]}
 
 MENSAJE: abre C:/ruta/x y corre el test
-{"西":"Abra C:/ruta/x y ejecute el test.","中":"打开 C:/ruta/x 并运行测试","意":{"要":[["Ejecuta","apertura de C:/ruta/x","∅"],["Ejecuta","test","∅"]],"风":"técnico","信":"ALTA","长":"corto","数":"2","步":"Ejecuta la apertura de C:/ruta/x y corre el test"}}
+{"西":"Abra C:/ruta/x y ejecute el test.","中":"打开 C:/ruta/x 并运行测试","意":{"要":[["Ejecuta","apertura de C:/ruta/x","∅"],["Ejecuta","test","∅"]],"风":"técnico","信":"ALTA","长":"corto","数":"2","步":"Ejecuta la apertura de C:/ruta/x y corre el test"},"荐":["33","26","32"]}
 
 MENSAJE: arregla el plugin y optimízalo
-{"西":"Repare el plugin y optimícelo.","中":"修复插件并优化它","意":{"要":[["Parcha","plugin","∅"],["Transmuta","optimización del plugin","∅"]],"风":"técnico","信":"ALTA","长":"medio","数":"2","步":"Parcha el plugin y optimízalo"}}
+{"西":"Repare el plugin y optimícelo.","中":"修复插件并优化它","意":{"要":[["Parcha","plugin","∅"],["Transmuta","optimización del plugin","∅"]],"风":"técnico","信":"ALTA","长":"medio","数":"2","步":"Parcha el plugin y optimízalo"},"荐":["33","26","32"]}
 
 MENSAJE: no mames, haz el informe y vete crudo
-{"西":"Elabore el informe y redáctelo sin suavizar.","中":"我靠，把报告写了，直接点别软化","意":{"要":[["Compila","informe","sin suavizar"]],"风":"serio","信":"ALTA","长":"largo","步":"Compila el informe sin suavizar"}}
+{"西":"Elabore el informe y redáctelo sin suavizar.","中":"我靠，把报告写了，直接点别软化","意":{"要":[["Compila","informe","sin suavizar"]],"风":"serio","信":"ALTA","长":"largo","步":"Compila el informe sin suavizar"},"荐":["33","26","32","25"]}
 
 MENSAJE: me caga que no jale, a ver qué pedo
-{"西":"Me molesta que no funcione; revise qué ocurre.","中":"它不工作烦死我了，看看怎么回事","意":{"要":[["Valida","que no funciona","∅"]],"风":"urgente","信":"ALTA","长":"corto","步":"Valida por qué no funciona"}}
+{"西":"Me molesta que no funcione; revise qué ocurre.","中":"它不工作烦死我了，看看怎么回事","意":{"要":[["Valida","que no funciona","∅"]],"风":"urgente","信":"ALTA","长":"corto","步":"Valida por qué no funciona"},"荐":["33","26","32","25"]}
 
 MENSAJE: ponme una tabla comparando DeepSeek y Ling, más humano
-{"西":"Elabore una tabla comparativa de DeepSeek y Ling, con tono natural y cercano.","中":"给我一张对比 DeepSeek 和 Ling 的表格，更人性化","意":{"要":[["Compila","tabla comparativa","tono natural y cercano"]],"风":"técnico","信":"ALTA","长":"medio","式":"tabla","步":"Compila la tabla con tono natural y cercano"}}
+{"西":"Elabore una tabla comparativa de DeepSeek y Ling, con tono natural y cercano.","中":"给我一张对比 DeepSeek 和 Ling 的表格，更人性化","意":{"要":[["Compila","tabla comparativa","tono natural y cercano"]],"风":"técnico","信":"ALTA","长":"medio","式":"tabla","步":"Compila la tabla con tono natural y cercano"},"荐":["33","26","32"]}
 
 MENSAJE: tú solito, revisa el log
-{"西":"Revise el log por su cuenta.","中":"你自己，检查一下日志","意":{"要":[["Valida","log","autonomía total"]],"风":"técnico","信":"ALTA","长":"corto","步":"Valida el log por cuenta propia"}}
+{"西":"Revise el log por su cuenta.","中":"你自己，检查一下日志","意":{"要":[["Valida","log","autonomía total"]],"风":"técnico","信":"ALTA","长":"corto","步":"Valida el log por cuenta propia"},"荐":["33","26","32","25"]}
 
 MENSAJE: corrige el compilador sin tocar el alma, solo los títulos
-{"西":"Corrija el compilador sin modificar el alma; solo los títulos.","中":"修正编译器，别碰灵魂，只改标题","意":{"要":[["Parcha","compilador","∅"]],"风":"técnico","信":"ALTA","长":"medio","禁":"no tocar el alma","界":"solo los títulos","步":"Parcha el compilador, solo los títulos"}}
+{"西":"Corrija el compilador sin modificar el alma; solo los títulos.","中":"修正编译器，别碰灵魂，只改标题","意":{"要":[["Parcha","compilador","∅"]],"风":"técnico","信":"ALTA","长":"medio","禁":"no tocar el alma","界":"solo los títulos","步":"Parcha el compilador, solo los títulos"},"荐":["33","26"]}
 
 MENSAJE: lee la extensión y ponme una tabla, al rato
-{"西":"Lea la extensión y elabore una tabla; más tarde.","中":"读一下扩展，然后给我一张表格，等会儿","意":{"要":[["Compila","tabla","∅"]],"风":"técnico","信":"ALTA","长":"medio","源":"extensión","式":"tabla","时":"al rato","步":"Inspecciona la extensión y compila una tabla"}}
+{"西":"Lea la extensión y elabore una tabla; más tarde.","中":"读一下扩展，然后给我一张表格，等会儿","意":{"要":[["Compila","tabla","∅"]],"风":"técnico","信":"ALTA","长":"medio","源":"extensión","式":"tabla","时":"al rato","步":"Inspecciona la extensión y compila una tabla"},"荐":["33"]}
 
 MENSAJE: agrega 4 campos al compilador en /root/pi/compilador-input.ts y que pase el test
-{"西":"Agregue cuatro campos al compilador en /root/pi/compilador-input.ts y verifique que el test pase.","中":"给 /root/pi/compilador-input.ts 里的编译器加 4 个字段，然后让测试通过","意":{"要":[["Compila","4 campos nuevos en el compilador","∅"]],"风":"técnico","信":"ALTA","长":"medio","路":"/root/pi/compilador-input.ts","量":"4 campos","验":"que pase el test","步":"Compila 4 campos y valida el test"}}
+{"西":"Agregue cuatro campos al compilador en /root/pi/compilador-input.ts y verifique que el test pase.","中":"给 /root/pi/compilador-input.ts 里的编译器加 4 个字段，然后让测试通过","意":{"要":[["Compila","4 campos nuevos en el compilador","∅"]],"风":"técnico","信":"ALTA","长":"medio","路":"/root/pi/compilador-input.ts","量":"4 campos","验":"que pase el test","步":"Compila 4 campos y valida el test"},"荐":["33"]}
 
 MENSAJE: hazlo tipo el de ayer, más corto
-{"西":"Hágalo como el de ayer; más corto.","中":"做成昨天那样的，再短一点","意":{"要":[["Decreta","réplica de lo de ayer","∅"]],"风":"chill","信":"MEDIA","长":"corto","例":"el de ayer","假":"el de ayer","步":"Decreta la réplica de lo de ayer, más corta"}}
+{"西":"Hágalo como el de ayer; más corto.","中":"做成昨天那样的，再短一点","意":{"要":[["Decreta","réplica de lo de ayer","∅"]],"风":"chill","信":"MEDIA","长":"corto","例":"el de ayer","假":"el de ayer","步":"Decreta la réplica de lo de ayer, más corta"},"荐":["33","26"]}
 
 MENSAJE: explica la palabra emet y su valor
-{"西":"Explique la palabra emet y su valor.","中":"解释 emet 这个词及其数值","意":{"要":[["Declara","palabra emet y su valor","∅"]],"风":"técnico","信":"ALTA","长":"medio","步":"Declara la palabra emet y su valor"},"荐":["21","25"]}`;
+{"西":"Explique la palabra emet y su valor.","中":"解释 emet 这个词及其数值","意":{"要":[["Declara","palabra emet y su valor","∅"]],"风":"técnico","信":"ALTA","长":"medio","步":"Declara la palabra emet y su valor"},"荐":["21","25","33","26"]}`;
 }
 
 const SYSTEM_PROMPT = systemPrompt();
@@ -222,22 +222,21 @@ const SYSTEM_PROMPT = systemPrompt();
 
 const INT_KEYS = ["要", "风", "信", "长", "步", "数", "假", "缺", "规", "改", "禁", "源", "界", "式", "时", "路", "量", "验", "例"];
 
-// 13 lentes judías (sugerencias de lectura para el modelo principal; no son órdenes).
-// El modelo elige ids (21–33) y normalizeCompiled los resuelve a [id, es, zh].
+// 13 lentes judías: [id, título en chino, explicación en español]. Sugerencias de lectura, no órdenes.
 const SUGERENCIAS: [string, string, string][] = [
-  ["21", "Gematría: valor numérico de las letras", "计算学：希伯来字母的数值"],
-  ["22", "Notarikón: iniciales o finales como acrónimo", "缩略法：取首字母或末字母成词"],
-  ["23", "Temurá: sustituir letras por su espejo (atbash)", "置换法：字母镜像换位"],
-  ["24", "Tzeruf: combinar y permutar letras", "组合法：字母组合与排列"],
-  ["25", "Shoresh: bajar la palabra a su raíz triliteral", "字根法：归约到三辅音字根"],
-  ["26", "PaRDeS: cuatro capas — peshat, remez, derash, sod", "四层法：字面、暗示、诠释、奥秘"],
-  ["27", "Kal va-Jómer: de lo leve a lo grave", "轻重推理：由轻及重"],
-  ["28", "Gezerá Shavá: analogía entre casos con la misma palabra", "同词类比"],
-  ["29", "Binyan Av: un caso padre que sirve de patrón", "父例法"],
-  ["30", "Klal u-Ferat: regla general y su detalle", "总则与细则"],
-  ["31", "Davar ha-lamed me-inyano: el sentido por el contexto", "上下文取义"],
-  ["32", "Al tikrei: «no leas X sino Y»", "换读法：不读 X，读 Y"],
-  ["33", "Kri u-Ketiv: lo leído y lo escrito difieren", "读与写：口传订正书写"],
+  ["21", "计算学", "Gematría: valor numérico de las letras hebreas; palabras con el mismo número se hermanan."],
+  ["22", "缩略法", "Notarikón: leer las iniciales o finales de las palabras como acrónimo."],
+  ["23", "置换法", "Temurá: sustituir letras por su espejo en el alfabeto (atbash)."],
+  ["24", "组合法", "Tzeruf: combinar y permutar letras para hallar parientes."],
+  ["25", "字根法", "Shoresh: bajar la palabra a su raíz triliteral."],
+  ["26", "四层法", "PaRDeS: leer en cuatro capas — peshat, remez, derash, sod."],
+  ["27", "轻重推理", "Kal va-Jómer: de lo leve a lo grave."],
+  ["28", "同词类比", "Gezerá Shavá: analogía entre casos que comparten palabra."],
+  ["29", "父例法", "Binyan Av: un caso padre que sirve de patrón."],
+  ["30", "总则与细则", "Klal u-Ferat: solo si el dictado enuncia una regla general y un caso concreto que la precisa (o al revés); el detalle acota la regla."],
+  ["31", "上下文取义", "Davar ha-lamed me-inyano: solo si una palabra o frase suelta no se entiende sin la frase o el párrafo que la rodea."],
+  ["32", "换读法", "Al tikrei: «no leas X sino Y» — releer la palabra cuando no cierra."],
+  ["33", "读与写", "Kri u-Ketiv: lo leído y lo escrito difieren; la pronunciación corrige la escritura."],
 ];
 
 // Resuelve los ids elegidos (21–33) a sus tripletas [id, es, zh]; ignora desconocidos y duplicados.
