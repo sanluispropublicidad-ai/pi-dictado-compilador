@@ -8,7 +8,7 @@ Esta carpeta es la variante Android del repo `pi-dictado-compilador`; la versió
 
 | Archivo | Qué es |
 |---|---|
-| `compilador-input.ts` | Extensión v16 actualizada y probada en Pi for Android (2026-12-22). |
+| `compilador-input.ts` | Extensión v17 actualizada y probada en Pi for Android (2026-12-22). |
 | `README.md` | Este documento. |
 
 La copia de respaldo de administración vive en OOAZ: `08-PLUGINS-Y-EXTENSIONES/pi/plugins/compilador-input.ts` y su README.
@@ -47,7 +47,7 @@ En esta máquina, el archivo vivo queda en `~/.pi/agent/git/github.com/sanluispr
 - Motor fijado (**PINNED** por orden de Osiel, 2026-12-22): `vercel/deepseek/deepseek-v4.1-flash-1214` vía Vercel AI Gateway, **API directa** con la llave local de `~/.pi/agent/auth.json` (nunca literal en el código); fallback a registro Pi y NIM.
 - `compilador-input-last.json` muestra `path: "gateway"` cuando compiló la API directa.
 - Parámetros: `maxTokens: 800`, `temperature: 0.2`, `samplingParams: { reasoning_effort: "none" }`.
-- Prompt v16 (2026-12-22): base v6 escrita a mano por Osiel pasada a JSON ordenado (`西` arriba, `中` en medio, `意` abajo con 20 claves: `要`, `风`, `信`, `长`, `步` y 14 opcionales `数 假 缺 规 改 禁 源 界 式 时 路 量 验 例` por importancia); `西` en español mexicano formal; acciones con verbos de mando (skill `prefijos`); y bloque `荐` opcional con lentes `[id, título zh, explicación es]` SOLO ancladas (máx 3, sin mínimo ni relleno; si ninguna aplica, se omite). Lectura, no orden.
+- Prompt v17 (2026-12-22): base v6 escrita a mano por Osiel pasada a JSON ordenado (`西` arriba, `中` en medio, `意` abajo con 20 claves: `要`, `风`, `信`, `长`, `步` y 14 opcionales `数 假 缺 规 改 禁 源 界 式 时 路 量 验 例` por importancia); `西` en español mexicano formal; acciones con verbos de mando (skill `prefijos`); y bloque `荐` opcional con lentes `[id, título zh, explicación es]` SOLO ancladas (máx 3, sin mínimo ni relleno; si ninguna aplica, se omite). Lectura, no orden.
 - Prompt v6 compacto + few-shot: ~2,450 tokens de sistema (v5 ~3,460), mismas reglas de ancla y glosas.
 - Respaldo NVIDIA NIM en orden: `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3.5-super-vl-120b-a12b`; timeout 35 s por modelo.
 - Medición A/B del 2026-12-21: generación de 6.9 s a 0.36 s promedio; completion de 1,218 a 83 tokens; el encabezado del gateway (~0.5–8 s) queda fuera del plugin.
@@ -71,7 +71,7 @@ cat ~/.pi/agent/compilador-input-last.json
 | Ubicación en `pi-dictado-compilador` | Uso |
 |---|---|
 | Raíz (`compilador-input.ts`, `package.json`, `README.md`) | Versión de escritorio / PC que ya jala bien; es la que instala el paquete Git. |
-| `versión pi android/` | Versión para Pi Android ya usada y actualizada a v16. |
+| `versión pi android/` | Versión para Pi Android ya usada y actualizada a v17. |
 | OOAZ `08-PLUGINS-Y-EXTENSIONES/pi/plugins/` | Respaldo y documentación de administración. |
 
 Al modificar el plugin, sincroniza la raíz, esta carpeta Android, el respaldo de OOAZ y los README; luego corre las pruebas y haz commit/push en ambos repos.
