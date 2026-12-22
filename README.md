@@ -7,13 +7,14 @@ Extensión para [Pi](https://github.com/earendil-works/pi) que intercepta cada m
 - **西** — tu dictado reconstruido en español mexicano formal, sin agregar lo que no dijiste.
 - **中** — la traducción al chino simplificado.
 - **意** — el telegrama de intención: `要` (acción por decreto), `风`, `信`, `长`, `步` y 14 campos opcionales (`数 假 缺 规 改 禁 源 界 式 时 路 量 验 例`) ordenados por importancia; sin ancla, no se inventa.
+- **荐** — 33 sugerencias numeradas al fondo (20 claves + 13 lentes judías: gematría, notarikón, temurá, tzeruf, shoresh, PaRDeS, kal va-jómer, gezerá shavá, binyan av, klal u-ferat, davar ha-lamed me-inyano, al tikrei, kri u-ketiv), en español y chino; lectura, no orden.
 
 ## Estructura del repositorio
 
 | Ruta | Uso |
 |---|---|
 | `compilador-input.ts`, `package.json`, `README.md` | Versión de escritorio / PC que ya jala bien; es la entrada del paquete Git. |
-| `versión pi android/` | Variante para Pi Android ya usada y actualizada a v12, con su propio `README.md`. |
+| `versión pi android/` | Variante para Pi Android ya usada y actualizada a v13, con su propio `README.md`. |
 | OOAZ `08-PLUGINS-Y-EXTENSIONES/pi/plugins/` | Respaldo y documentación de administración (fuera de este repo). |
 
 Al cambiar el plugin se sincronizan la raíz, `versión pi android/`, el respaldo de OOAZ y los README; después se corre la verificación y se hace push en ambos repos.
@@ -38,17 +39,18 @@ No compila comandos, rutas, bloques pegados ni textos largos: eso pasa tal cual.
 
 Ling 3.0 Flash (`inclusionai/ling-3.0-flash`) vía Vercel AI Gateway **llamando la API directo** con la llave local de `~/.pi/agent/auth.json` (provider `vercel`, o `VERCEL_AI_GATEWAY_KEY`), sin llave en el código ni en el repo. Si falla, intenta el modelo registrado en Pi y al final el respaldo NVIDIA NIM. `compilador-input-last.json` registra `path: "gateway"` cuando responde la API directa.
 
-## Prompt v12 (2026-12-22)
+## Prompt v13 (2026-12-22)
 
 - Base: el prompt v6 escrito a mano por Osiel (reglas, fonética, glosas, mandos y ejemplos), con la salida pasada a JSON ordenado: `西` arriba, `中` en medio, `意` abajo.
 - `意` con 20 claves: `要` (lista de órdenes `[acción, objeto, criterio]`), `风`, `信`, `长`, `步` y 14 opcionales (`数 假 缺 规 改 禁 源 界 式 时 路 量 验 例`), ordenados por importancia según el mensaje y solo si están anclados.
 - `西` en español mexicano formal (skill `traduccion-espanol`): registro culto, sin groserías ni jerga, sin agregar lo que no se dijo.
 - Acciones como decreto soberano (skill `prefijos`): verbos de mando (`Compila`, `Valida`, `Parcha`, `Ejecuta`, `Decreta`, `Declara`…), objetivo como hecho consumado; `路` pega la ruta literal.
 - `normalizeCompiled` valida y embellece el JSON (y convierte las tres líneas viejas `西:/中:/意:` si el modelo regresa a ellas); `yaCompilado` reconoce el JSON y los formatos viejos.
+- Bloque `荐`: 33 sugerencias fijas `[id, es, zh]` que agrega `normalizeCompiled` al final (después de `意`); Ling no las genera y son lectura, no orden.
 
 ## Velocidad (optimizado 2026-12-21)
 
-- Prompt v6 compacto + few-shot: ~2,450 tokens de sistema contra ~3,470 del v5. El v12 conserva esa base y suma el contrato JSON de 20 claves.
+- Prompt v6 compacto + few-shot: ~2,450 tokens de sistema contra ~3,470 del v5. El v13 conserva esa base y suma el contrato JSON de 20 claves y el bloque `荐` de 33 sugerencias.
 - `reasoning_effort: "none"` en Ling: ~50-140 tokens de respuesta contra 1,000-1,900 con razonamiento; `maxTokens: 800`.
 - Caché LRU (64 entradas) en memoria: un dictado repetido responde en ~4 ms sin llamada al modelo.
 - Llaves NIM perezosas: en modo `active` no se lee `OOAZ/AGENTS.md` salvo que falle el motor fijado.

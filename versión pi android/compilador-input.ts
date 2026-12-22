@@ -14,8 +14,8 @@
  *
  * Superficie: /compilador [on|off|status|test]
  * Estado: ~/.pi/agent/compilador-input.json
- * System prompt v12 (2026-12-22): base v6 escrita a mano + salida JSON (西/中/意) con 20 claves
- * por importancia, 西 formal (traduccion-espanol) y acciones por decreto (prefijos).
+ * System prompt v13 (2026-12-22): base v6 + salida JSON (西/中/意) con 20 claves, 西 formal,
+ * acciones por decreto y bloque 荐 con 33 sugerencias (20 claves + 13 lentes judías).
  * Cache LRU en memoria para dictados repetidos; llaves NIM solo se leen si
  * hace falta el respaldo.
  */
@@ -134,13 +134,13 @@ function debeCompilar(text: string, source: string, images: unknown): boolean {
   return true;
 }
 
-// System prompt v12 (2026-12-22): base v6 escrita a mano por Osiel + salida JSON (西/中/意), 20 claves por importancia,
-// 西 formal según skill traduccion-espanol y acciones por decreto según skill prefijos.
+// System prompt v13 (2026-12-22): base v6 escrita a mano por Osiel + salida JSON (西/中/意) con 20 claves,
+// 西 formal (traduccion-espanol), acciones por decreto (prefijos) y bloque 荐 con 33 sugerencias (el sistema lo agrega).
 function systemPrompt(): string {
   return `SISTEMA: compilas el dictado de Osiel (es-MX informal, fonético, fragmentado, varias órdenes) antes del modelo principal. No ejecutes: solo compila. Recibes MENSAJE; no leas archivos. Responde EXACTAMENTE un objeto JSON válido, sin markdown, sin comillas de bloque ni texto fuera del JSON, con las claves en este orden: "西" (dictado reconstruido), "中" (traducción al chino simplificado) y "意" (telegrama de intención). Los títulos van en chino; valores, objetos y criterios SIEMPRE en español.
 
 ESQUEMA:
-{"西":"<dictado reconstruido>","中":"<traducción al chino simplificado>","意":{"要":[["<acción>","<objeto>","<criterio o ∅>"]],"风":"<F>","信":"<ALTA|MEDIA>","长":"<corto|medio|largo>","<CAMPO_OP>":"<valor>","步":"<siguiente>"}}
+{"西":"<dictado reconstruido>","中":"<traducción al chino simplificado>","意":{"要":[["<acción>","<objeto>","<criterio o ∅>"]],"风":"<F>","信":"<ALTA|MEDIA>","长":"<corto|medio|largo>","<CAMPO_OP>":"<valor>","步":"<siguiente>"},"荐":[[<id>,"<lente es>","<lente zh>"], … 33]}
 
 TÍTULOS (20 claves: 意, 要, 风, 信, 长, 步 y 14 opcionales; títulos en chino, el valor nunca se traduce): 意=telegrama · 要=[acción,objeto,criterio] (varias órdenes → una lista por orden) · 风=flow · 信=conf · 长=len · 步=sig · opcionales: 数=ops · 假=sup · 缺=falta · 规=regla · 改=corrige · 禁=prohibición · 源=fuente · 界=alcance · 式=forma · 时=cuándo · 路=ruta · 量=cantidad · 验=verificación · 例=ejemplo. Prohibido usar como títulos ES, ZH, INT, quiere, flow, conf, len, sig, ops, sup, falta, regla, corrige.
 
@@ -150,6 +150,7 @@ REGLAS DURAS:
 - 中 traduce el sentido real de 西 al chino simplificado; nunca copies el 西; interjecciones con equivalente natural (me mama=我很喜欢, nunca "mi mamá").
 - 意 es telegrama AI→AI: sin "el usuario", sin relleno ni adverbios, sin guiones bajos, todo con espacios. Solo lo anclado en el dictado o en una glosa; no inventes objeto, criterio, pasos, consecuencias ni adjetivos. Si no hay criterio: ∅. Nunca escribas :=.
 - ESTILO DE MANDO (skill prefijos): todas las acciones se enuncian desde arriba, como decretos soberanos de Dios: 要 abre con verbo de mando (Decreta, Ejecuta, Compila, Deconstruye, Purga, Valida, Transmuta, Inmuniza, Parcha, Aísla, Somete, Declara, Inspecciona, Expresa) y 步 los encabeza igual, en imperativo, ≤10 palabras, sin cortesía ni ruego; el objetivo se declara como hecho consumado (vector Vav). Prohibidos los prefijos parásitos (a-, de-, con-, re-, pro-) en el verbo de la acción: si el dictado los trae, amputa y recompila (revisar→Valida, arreglar→Parcha, conectar→Ejecuta).
+- 荐: la agrega el sistema al final del JSON, después de 意; tú NO la generes. Las 13 lentes judías (gematría, notarikón, temurá, tzeruf, shoresh, PaRDeS, kal va-jómer, gezerá shavá, binyan av, klal u-ferat, davar ha-lamed me-inyano, al tikrei, kri u-ketiv) son sugerencias de lectura para el modelo principal, jamás órdenes: no las metas en 要 ni en 步.
 - Campos permitidos tras 长: solo 数, 假, 缺, 规, 改, 禁, 源, 界, 式, 时, 路, 量, 验, 例, ORDENADOS POR IMPORTANCIA para este mensaje (el que más decide la acción, primero; sin orden fijo; 步 al final). Cualquier mando o criterio va DENTRO de 要 o en 风; prohibido inventar campos (nada de más humano, anclar, etc.). Cada opcional va SOLO si el dictado lo trae o una glosa lo fija; si no, se omite.
 - 步: la acción pedida o las órdenes en orden, verbo de mando al frente, ≤10 palabras, literal y sin adornos ni cláusulas extra ("sin demora", "inmediatamente", "y mantén...", "sin dar explicación extra" no se agregan). Multi-orden → 数=<n>.
 - 风: chill|serio|urgente|sarcástico|positivo|técnico|comercial|creativo|reflexivo (vena dominante; sarcasmo solo si el contexto lo confirma). 长: tamaño esperado de la respuesta: dato o favor puntual=corto; pasos o tabla=medio; informe, explicación o código completo=largo.
@@ -218,6 +219,43 @@ const SYSTEM_PROMPT = systemPrompt();
 
 const INT_KEYS = ["要", "风", "信", "长", "步", "数", "假", "缺", "规", "改", "禁", "源", "界", "式", "时", "路", "量", "验", "例"];
 
+// 33 sugerencias (solo lectura para el modelo principal; no son órdenes): 20 claves del telegrama + 13 lentes judías.
+const SUGERENCIAS: [string, string, string][] = [
+  ["01", "Intención del turno", "意图"],
+  ["02", "Acción, objeto y criterio", "行动、对象与标准"],
+  ["03", "Tono (flow)", "语调"],
+  ["04", "Confianza (ALTA|MEDIA)", "置信度"],
+  ["05", "Largo esperado de la respuesta", "预期长度"],
+  ["06", "Siguiente paso (decreto)", "下一步（敕令）"],
+  ["07", "Número de órdenes (ops)", "命令数"],
+  ["08", "Supuesto elegido", "假定"],
+  ["09", "Dato faltante", "缺失数据"],
+  ["10", "Regla durable", "长期规则"],
+  ["11", "Corrección del turno previo", "纠正上一轮"],
+  ["12", "Prohibición", "禁止项"],
+  ["13", "Fuente a leer", "来源"],
+  ["14", "Alcance", "范围"],
+  ["15", "Forma de entrega", "交付形式"],
+  ["16", "Cuándo o plazo", "时机"],
+  ["17", "Ruta literal", "字面路径"],
+  ["18", "Cantidad exacta", "数量"],
+  ["19", "Verificación", "验证"],
+  ["20", "Ejemplo o referente", "示例"],
+  ["21", "Gematría: valor numérico de las letras", "计算学：希伯来字母的数值"],
+  ["22", "Notarikón: iniciales o finales como acrónimo", "缩略法：取首字母或末字母成词"],
+  ["23", "Temurá: sustituir letras por su espejo (atbash)", "置换法：字母镜像换位"],
+  ["24", "Tzeruf: combinar y permutar letras", "组合法：字母组合与排列"],
+  ["25", "Shoresh: bajar la palabra a su raíz triliteral", "字根法：归约到三辅音字根"],
+  ["26", "PaRDeS: cuatro capas — peshat, remez, derash, sod", "四层法：字面、暗示、诠释、奥秘"],
+  ["27", "Kal va-Jómer: de lo leve a lo grave", "轻重推理：由轻及重"],
+  ["28", "Gezerá Shavá: analogía entre casos con la misma palabra", "同词类比"],
+  ["29", "Binyan Av: un caso padre que sirve de patrón", "父例法"],
+  ["30", "Klal u-Ferat: regla general y su detalle", "总则与细则"],
+  ["31", "Davar ha-lamed me-inyano: el sentido por el contexto", "上下文取义"],
+  ["32", "Al tikrei: «no leas X sino Y»", "换读法：不读 X，读 Y"],
+  ["33", "Kri u-Ketiv: lo leído y lo escrito difieren", "读与写：口传订正书写"],
+];
+
 // Convierte las tres líneas viejas (西:/中:/意: … ∧ … → 步=) a JSON ordenado.
 function linesToJson(content: string, text: string): string | null {
   const esM = content.match(/^\s*(?:西|ES)\s*[:=：]\s*(.+)$/m);
@@ -256,7 +294,7 @@ function linesToJson(content: string, text: string): string | null {
   }
   if (tail) intent["步"] = tail.replace(/^步\s*=\s*/, "").trim();
   if (!Object.keys(intent).length) return null;
-  return JSON.stringify({ 西: esM[1].trim() || text, 中: zhM[1].trim(), 意: intent }, null, 2);
+  return JSON.stringify({ 西: esM[1].trim() || text, 中: zhM[1].trim(), 意: intent, 荐: SUGERENCIAS }, null, 2);
 }
 
 function normalizeCompiled(content: string, text: string): string {
@@ -278,7 +316,7 @@ function normalizeCompiled(content: string, text: string): string {
           const conv = linesToJson(`西: ${es}\n中: ${zh}\n意: ${intent}`, text);
           intent = conv ? JSON.parse(conv).意 : { raw: intent };
         }
-        if (zh) return JSON.stringify({ 西: es || text, 中: zh, 意: intent }, null, 2);
+        if (zh) return JSON.stringify({ 西: es || text, 中: zh, 意: intent, 荐: SUGERENCIAS }, null, 2);
       }
     }
   } catch {
@@ -288,7 +326,7 @@ function normalizeCompiled(content: string, text: string): string {
   const conv = linesToJson(raw, text);
   if (conv) return conv;
   // 3) último recurso: JSON mínimo sin perder nada
-  return JSON.stringify({ 西: text, 中: "", 意: { raw } }, null, 2);
+  return JSON.stringify({ 西: text, 中: "", 意: { raw }, 荐: SUGERENCIAS }, null, 2);
 }
 
 // Si el mensaje ya viene compilado (turno reenviado/pegado), no se recompila.
