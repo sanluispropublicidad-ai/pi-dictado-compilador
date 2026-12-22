@@ -301,6 +301,23 @@ function linesToJson(content: string, text: string): string | null {
   return JSON.stringify({ 西: esM[1].trim() || text, 中: zhM[1].trim(), 意: intent }, null, 2);
 }
 
+// Tolera JSON mal formado por el modelo: comas finales y el error ]],[ → ],[ en 要.
+function parseJsonLoose(candidate: string): any {
+  const tries = [candidate];
+  const limpio = candidate.replace(/,\s*([}\]])/g, "$1");
+  if (limpio !== candidate) tries.push(limpio);
+  const reparado = limpio.replace(/\]\],\s*\[/g, "],[");
+  if (reparado !== limpio) tries.push(reparado);
+  for (const t of tries) {
+    try {
+      return JSON.parse(t);
+    } catch {
+      // siguiente intento
+    }
+  }
+  return null;
+}
+
 function normalizeCompiled(content: string, text: string): string {
   const raw = content.trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -311,7 +328,7 @@ function normalizeCompiled(content: string, text: string): string {
     const start = raw.indexOf("{");
     const end = raw.lastIndexOf("}");
     if (start >= 0 && end > start) {
-      const obj = JSON.parse(raw.slice(start, end + 1));
+      const obj = parseJsonLoose(raw.slice(start, end + 1));
       if (obj && typeof obj === "object" && !Array.isArray(obj)) {
         const es = typeof obj.西 === "string" ? obj.西 : "";
         const zh = typeof obj.中 === "string" ? obj.中 : "";
