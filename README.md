@@ -31,6 +31,8 @@ git:https://github.com/sanluispropublicidad-ai/pi-dictado-compilador
 
 ```
 /compilador on|off|status|test
+/off-traductor     apaga el hook (alias de /compilador off)
+/on-traductor      lo prende (alias de /compilador on)
 ```
 
 No compila comandos, rutas, bloques pegados ni textos largos: eso pasa tal cual. Si el compilador falla, tu mensaje pasa intacto.

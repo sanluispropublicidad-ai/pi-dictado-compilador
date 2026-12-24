@@ -620,6 +620,26 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  pi.registerCommand("off-traductor", {
+    description: "Apaga el compilador de turno (alias de /compilador off)",
+    handler: async (_args, ctx) => {
+      const st = loadState();
+      st.enabled = false;
+      saveState(st);
+      ctx.ui.notify(`traductor OFF | modo ${st.mode}`, "info");
+    },
+  });
+
+  pi.registerCommand("on-traductor", {
+    description: "Prende el compilador de turno (alias de /compilador on)",
+    handler: async (_args, ctx) => {
+      const st = loadState();
+      st.enabled = true;
+      saveState(st);
+      ctx.ui.notify(`traductor ON | modo ${st.mode}`, "info");
+    },
+  });
+
   pi.on("input", async (event, ctx) => {
     const state = loadState();
     if (!state.enabled) return { action: "continue" };

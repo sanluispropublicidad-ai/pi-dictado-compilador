@@ -34,6 +34,8 @@ En esta máquina, el archivo vivo queda en `~/.pi/agent/git/github.com/sanluispr
 /compilador status            estado, modo, modelo activo, llaves, diccionario, respaldo
 /compilador test <texto>      compila un texto y muestra el JSON 西/中/意
 /compilador mode active|nim   motor fijado o NIM directo
+/off-traductor                apaga el hook (alias de /compilador off)
+/on-traductor                 lo prende (alias de /compilador on)
 ```
 
 - Estado: `~/.pi/agent/compilador-input.json` (`{"enabled": true, "mode": "active"}`).
